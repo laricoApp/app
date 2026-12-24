@@ -1,0 +1,28 @@
+# Control de versiones y sistema
+.git/
+.gitignore
+.DS_Store
+
+# Variables de entorno, claves y secretos
+.env
+.env.*
+*.pem
+*.key
+
+# Documentación
+*.md
+LICENSE
+
+# Editores, IDEs y herramientas locales
+.vscode/
+.idea/
+.gemini/
+
+# Logs y archivos temporales
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Dependencias locales
+node_modules/
