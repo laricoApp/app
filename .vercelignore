@@ -2,6 +2,7 @@
 .git/
 .gitignore
 .DS_Store
+Thumbs.db
 
 # Variables de entorno, claves y secretos
 .env
@@ -13,16 +14,26 @@
 *.md
 LICENSE
 
-# Editores, IDEs y herramientas locales
+# Editores, IDEs y herramientas de agentes
 .vscode/
 .idea/
 .gemini/
+.agents/
+skills-lock.json
 
-# Logs y archivos temporales
+# Logs y temporales
 *.log
 npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
 
-# Dependencias locales
+# Dependencias y artefactos locales
 node_modules/
+dist/
+dist-ssr/
+
+# Backend nativo Rust / Tauri 2 y Capacitor (no requeridos para el deploy Web en Vercel)
+src-tauri/
+ios/
+android/
+capacitor.config.ts

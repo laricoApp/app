@@ -1,2 +1,45 @@
+# Sistema y editores
 .DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Variables de entorno, claves y secretos
+.env
+.env.*
+*.pem
+*.key
+
+# Vercel local
 .vercel
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Node / Vite
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Rust / Tauri 2
+src-tauri/target/
+src-tauri/gen/schemas/
+*.rs.bk
+
+# Capacitor (iOS / Android)
+ios/App/Pods/
+ios/App/build/
+ios/DerivedData/
+ios/App/App/public/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/capacitor-cordova-android-plugins/
+android/app/src/main/assets/public/
+*.iml
