@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'larico.app',
-  appName: 'LaricoApp',
+  appName: 'Larico App',
   webDir: 'dist'
 };
 
