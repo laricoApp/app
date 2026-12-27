@@ -32,3 +32,24 @@ export interface CalculationHistoryItem {
   result: string;
   timestamp: number;
 }
+
+export type SessionStatus = 'active' | 'sleeping';
+
+export interface SessionGroup {
+  id: number;
+  name: string;
+  color: string;
+}
+
+export interface WebSession {
+  uuid: string;
+  name: string;
+  url: string;
+  groupId: number;
+  color: string;
+  icon?: string;
+  alwaysActive?: boolean;
+  status: SessionStatus;
+  createdAt: number;
+}
+

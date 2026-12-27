@@ -3,5 +3,11 @@
   "identifier": "default",
   "description": "Minimal default capability for LaricoApp main window",
   "windows": ["main"],
-  "permissions": ["core:default", "opener:default"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-toggle-maximize",
+    "opener:default",
+    "notification:default"
+  ]
 }

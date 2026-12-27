@@ -10,7 +10,7 @@ use rand::RngCore;
 use rustls::ClientConfig;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
-use tauri::{Emitter, Manager};
+use tauri::{Emitter, LogicalPosition, LogicalSize, Manager, WebviewBuilder, WebviewUrl};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio_postgres::{Client, NoTls};
@@ -286,6 +286,346 @@ fn save_encrypted_vault_file(
         .map_err(|e| format!("Failed to write encrypted vault file: {e}"))?;
 
     Ok(target_file.to_string_lossy().to_string())
+}
+
+fn validate_session_uuid(raw: &str) -> Result<String, String> {
+    let clean = raw.trim();
+    if clean.is_empty()
+        || clean.len() > 64
+        || !clean.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err("Invalid session identifier".to_string());
+    }
+    Ok(clean.to_string())
+}
+
+fn validate_session_url(raw: &str) -> Result<tauri::Url, String> {
+    let trimmed = raw.trim();
+    let candidate = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        trimmed.to_string()
+    } else {
+        format!("https://{trimmed}")
+    };
+    let parsed = tauri::Url::parse(&candidate).map_err(|_| "Invalid session URL".to_string())?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("Only http:// and https:// URLs are allowed".to_string());
+    }
+    Ok(parsed)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionBounds {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+const SESSION_NOTIFICATION_BRIDGE_JS: &str = r#"
+(function () {
+  if (window.__laricoNotifyPatched) return;
+  window.__laricoNotifyPatched = true;
+  var NativeNotification = window.Notification;
+  function sendToHost(title, body) {
+    try {
+      var prev = document.title;
+      var payload = JSON.stringify({
+        title: String(title || '').slice(0, 120),
+        body: String(body || '').slice(0, 240)
+      });
+      document.title = '__LARICO_NOTIFY__:' + payload;
+      Promise.resolve().then(function () {
+        if (document.title.indexOf('__LARICO_NOTIFY__:') === 0) {
+          document.title = prev;
+        }
+      });
+    } catch (_) {}
+  }
+  function LaricoNotification(title, options) {
+    var body = options && typeof options.body === 'string' ? options.body : '';
+    sendToHost(title, body);
+    this.title = String(title || '');
+    this.body = body;
+    this.close = function () {};
+  }
+  LaricoNotification.permission = 'granted';
+  LaricoNotification.requestPermission = function (cb) {
+    if (typeof cb === 'function') { try { cb('granted'); } catch (_) {} }
+    return Promise.resolve('granted');
+  };
+  try {
+    window.Notification = LaricoNotification;
+  } catch (_) {
+    if (NativeNotification) {
+      try {
+        Object.defineProperty(window, 'Notification', { value: LaricoNotification, configurable: true });
+      } catch (_) {}
+    }
+  }
+})();
+"#;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionNotificationEvent {
+    uuid: String,
+    title: String,
+    body: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionTitleEvent {
+    uuid: String,
+    title: String,
+    unread_count: Option<u32>,
+}
+
+fn extract_unread_count(title: &str) -> Option<u32> {
+    let trimmed = title.trim();
+    if trimmed.is_empty() || trimmed.starts_with("__LARICO_NOTIFY__:") {
+        return None;
+    }
+    let bytes = trimmed.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'(' || bytes[i] == b'[' {
+            let close = if bytes[i] == b'(' { b')' } else { b']' };
+            let start = i + 1;
+            let mut end = start;
+            while end < bytes.len() && bytes[end].is_ascii_digit() {
+                end += 1;
+            }
+            if end > start && end < bytes.len() && bytes[end] == close {
+                if let Ok(n) = trimmed[start..end].parse::<u32>() {
+                    if n > 0 {
+                        return Some(n);
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+#[tauri::command]
+fn focus_main_window(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_window("main") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+    Ok(())
+}
+
+static ACTIVE_SESSIONS: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
+
+fn session_label(uuid: &str) -> String {
+    format!("ms-{uuid}")
+}
+
+#[tauri::command]
+async fn open_isolated_session(
+    app: tauri::AppHandle,
+    uuid: String,
+    url: String,
+    bounds: SessionBounds,
+) -> Result<(), String> {
+    let clean_uuid = validate_session_uuid(&uuid)?;
+    let parsed_url = validate_session_url(&url)?;
+    let label = session_label(&clean_uuid);
+
+    // Hide all other embedded session webviews first
+    let active_labels: Vec<String> = ACTIVE_SESSIONS
+        .get_or_init(|| Mutex::new(Vec::new()))
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+
+    for other in active_labels {
+        if other != label {
+            if let Some(wv) = app.get_webview(&other) {
+                let _ = wv.hide();
+            }
+        }
+    }
+
+    if let Some(existing) = app.get_webview(&label) {
+        let _ = existing.set_position(LogicalPosition::new(bounds.x, bounds.y));
+        let _ = existing.set_size(LogicalSize::new(bounds.width, bounds.height));
+        let _ = existing.show();
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+
+    let main_window = app
+        .get_window("main")
+        .ok_or_else(|| "Main window not found".to_string())?;
+
+    let profile_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| "Could not resolve app data directory".to_string())?
+        .join("multi-session-profiles")
+        .join(&clean_uuid);
+
+    std::fs::create_dir_all(&profile_dir)
+        .map_err(|e| format!("Failed to create isolated profile directory: {e}"))?;
+
+    let uuid_for_title = clean_uuid.clone();
+    let builder = WebviewBuilder::new(&label, WebviewUrl::External(parsed_url))
+        .data_directory(profile_dir)
+        .initialization_script(SESSION_NOTIFICATION_BRIDGE_JS)
+        .on_document_title_changed(move |wv, title| {
+            let app_handle = wv.app_handle();
+            if let Some(raw_json) = title.strip_prefix("__LARICO_NOTIFY__:") {
+                if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(raw_json) {
+                    let n_title = parsed
+                        .get("title")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("New notification")
+                        .chars()
+                        .take(120)
+                        .collect::<String>();
+                    let n_body = parsed
+                        .get("body")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .chars()
+                        .take(240)
+                        .collect::<String>();
+                    let _ = app_handle.emit_to(
+                        "main",
+                        "ms-session-notification",
+                        SessionNotificationEvent {
+                            uuid: uuid_for_title.clone(),
+                            title: n_title,
+                            body: n_body,
+                        },
+                    );
+                }
+                return;
+            }
+
+            let unread_count = extract_unread_count(&title);
+            let _ = app_handle.emit_to(
+                "main",
+                "ms-session-title",
+                SessionTitleEvent {
+                    uuid: uuid_for_title.clone(),
+                    title: title.chars().take(160).collect(),
+                    unread_count,
+                },
+            );
+        });
+
+    main_window
+        .add_child(
+            builder,
+            LogicalPosition::new(bounds.x, bounds.y),
+            LogicalSize::new(bounds.width, bounds.height),
+        )
+        .map_err(|e| format!("Failed to create isolated webview: {e}"))?;
+
+    if let Ok(mut guard) = ACTIVE_SESSIONS.get_or_init(|| Mutex::new(Vec::new())).lock() {
+        if !guard.contains(&label) {
+            guard.push(label);
+        }
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+fn set_session_bounds(
+    app: tauri::AppHandle,
+    uuid: String,
+    bounds: SessionBounds,
+) -> Result<(), String> {
+    let clean_uuid = validate_session_uuid(&uuid)?;
+    let label = session_label(&clean_uuid);
+    if let Some(wv) = app.get_webview(&label) {
+        let _ = wv.set_position(LogicalPosition::new(bounds.x, bounds.y));
+        let _ = wv.set_size(LogicalSize::new(bounds.width, bounds.height));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn hide_all_sessions(app: tauri::AppHandle) -> Result<(), String> {
+    let labels: Vec<String> = ACTIVE_SESSIONS
+        .get_or_init(|| Mutex::new(Vec::new()))
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+
+    for label in labels {
+        if let Some(wv) = app.get_webview(&label) {
+            let _ = wv.hide();
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn close_isolated_session(app: tauri::AppHandle, uuid: String) -> Result<(), String> {
+    let clean_uuid = validate_session_uuid(&uuid)?;
+    let label = session_label(&clean_uuid);
+    if let Some(wv) = app.get_webview(&label) {
+        let _ = wv.close();
+    }
+    if let Ok(mut guard) = ACTIVE_SESSIONS.get_or_init(|| Mutex::new(Vec::new())).lock() {
+        guard.retain(|l| l != &label);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn navigate_isolated_session(
+    app: tauri::AppHandle,
+    uuid: String,
+    action: String,
+    url: Option<String>,
+) -> Result<(), String> {
+    let clean_uuid = validate_session_uuid(&uuid)?;
+    let label = session_label(&clean_uuid);
+    let Some(wv) = app.get_webview(&label) else {
+        return Err("Session webview is not active".to_string());
+    };
+
+    match action.as_str() {
+        "reload" => wv.reload().map_err(|e| e.to_string()),
+        "back" => wv.eval("window.history.back()").map_err(|e| e.to_string()),
+        "forward" => wv.eval("window.history.forward()").map_err(|e| e.to_string()),
+        "home" => {
+            if let Some(raw_url) = url {
+                let parsed = validate_session_url(&raw_url)?;
+                wv.navigate(parsed).map_err(|e| e.to_string())
+            } else {
+                Ok(())
+            }
+        }
+        _ => Err("Unsupported navigation action".to_string()),
+    }
+}
+
+#[tauri::command]
+fn delete_session_profile(app: tauri::AppHandle, uuid: String) -> Result<(), String> {
+    let clean_uuid = validate_session_uuid(&uuid)?;
+    let _ = close_isolated_session(app.clone(), clean_uuid.clone());
+    let profile_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| "Could not resolve app data directory".to_string())?
+        .join("multi-session-profiles")
+        .join(&clean_uuid);
+    if profile_dir.exists() {
+        std::fs::remove_dir_all(&profile_dir)
+            .map_err(|e| format!("Failed to remove session profile: {e}"))?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -729,10 +1069,87 @@ async fn load_preferences_from_postgres(
     }
 }
 
+/// Persist Multi-Session groups and sessions (encrypted when passphrase is set) to PostgreSQL.
+#[tauri::command]
+async fn sync_multi_sessions_to_postgres(
+    database_url: String,
+    account_key: String,
+    data: serde_json::Value,
+) -> Result<(), String> {
+    let url = validate_postgres_url(&database_url)?;
+    let key: String = account_key.trim().chars().take(120).collect();
+    if key.is_empty() {
+        return Err("Account key is required".to_string());
+    }
+
+    let client = connect_postgres(url).await?;
+
+    client
+        .batch_execute(
+            "CREATE TABLE IF NOT EXISTS larico_multi_sessions (
+                account_key TEXT PRIMARY KEY,
+                data JSONB NOT NULL,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );",
+        )
+        .await
+        .map_err(|e| format!("Failed to initialize multi-sessions table: {}", sanitize_db_error(&e)))?;
+
+    client
+        .execute(
+            "INSERT INTO larico_multi_sessions (account_key, data, updated_at)
+             VALUES ($1, $2, NOW())
+             ON CONFLICT (account_key)
+             DO UPDATE SET data = EXCLUDED.data, updated_at = NOW();",
+            &[&key, &data],
+        )
+        .await
+        .map_err(|e| format!("Failed to save multi-sessions: {}", sanitize_db_error(&e)))?;
+
+    Ok(())
+}
+
+/// Load Multi-Session groups and sessions from PostgreSQL by account key.
+#[tauri::command]
+async fn load_multi_sessions_from_postgres(
+    database_url: String,
+    account_key: String,
+) -> Result<Option<serde_json::Value>, String> {
+    let url = validate_postgres_url(&database_url)?;
+    let key: String = account_key.trim().chars().take(120).collect();
+    if key.is_empty() {
+        return Err("Account key is required".to_string());
+    }
+
+    let client = connect_postgres(url).await?;
+
+    client
+        .batch_execute(
+            "CREATE TABLE IF NOT EXISTS larico_multi_sessions (
+                account_key TEXT PRIMARY KEY,
+                data JSONB NOT NULL,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );",
+        )
+        .await
+        .map_err(|e| format!("Failed to initialize multi-sessions table: {}", sanitize_db_error(&e)))?;
+
+    let row = client
+        .query_opt(
+            "SELECT data FROM larico_multi_sessions WHERE account_key = $1;",
+            &[&key],
+        )
+        .await
+        .map_err(|e| format!("Failed to query multi-sessions: {}", sanitize_db_error(&e)))?;
+
+    Ok(row.map(|r| r.get(0)))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
             hello_world,
             init_local_storage_vault,
@@ -742,8 +1159,17 @@ pub fn run() {
             decrypt_vault_data,
             save_encrypted_vault_file,
             upload_encrypted_dropbox_file,
+            open_isolated_session,
+            set_session_bounds,
+            hide_all_sessions,
+            close_isolated_session,
+            navigate_isolated_session,
+            delete_session_profile,
+            focus_main_window,
             sync_preferences_to_postgres,
-            load_preferences_from_postgres
+            load_preferences_from_postgres,
+            sync_multi_sessions_to_postgres,
+            load_multi_sessions_from_postgres
         ])
         .run(tauri::generate_context!())
         .expect("error while running Larico App");
@@ -753,7 +1179,8 @@ pub fn run() {
 mod tests {
     use super::{
         decrypt_with_aes256, encrypt_with_aes256, hello_world, sanitize_account_key,
-        validate_postgres_url, validate_safe_vault_path,
+        validate_postgres_url, validate_safe_vault_path, validate_session_url,
+        validate_session_uuid,
     };
 
     #[test]
@@ -810,5 +1237,13 @@ mod tests {
         assert_eq!(decrypted, payload);
 
         assert!(decrypt_with_aes256("wrong-passphrase", &encrypted).is_err());
+    }
+
+    #[test]
+    fn validates_session_uuid_and_url() {
+        assert!(validate_session_uuid("wa-work-01").is_ok());
+        assert!(validate_session_uuid("../etc").is_err());
+        assert!(validate_session_url("https://web.whatsapp.com").is_ok());
+        assert!(validate_session_url("javascript:alert(1)").is_err());
     }
 }
