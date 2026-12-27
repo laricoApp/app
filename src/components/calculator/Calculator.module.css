@@ -307,3 +307,30 @@
   color: var(--color-text);
   font-variant-numeric: tabular-nums;
 }
+
+@media (max-width: 767px) {
+  .calculatorWrapper {
+    max-width: 100%;
+    height: 100%;
+    min-height: 0;
+    gap: clamp(0.5rem, 1.4dvh, 0.8rem);
+  }
+
+  .screenCard {
+    flex: 1;
+    min-height: 112px;
+  }
+
+  .resultText {
+    font-size: clamp(2.35rem, 9vw, 3.35rem);
+  }
+
+  .keypad {
+    flex-shrink: 0;
+    gap: clamp(0.45rem, 1.2dvh, 0.7rem);
+  }
+
+  .keyBtn {
+    height: clamp(54px, 8.2dvh, 76px);
+  }
+}
