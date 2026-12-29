@@ -1145,6 +1145,237 @@ async fn load_multi_sessions_from_postgres(
     Ok(row.map(|r| r.get(0)))
 }
 
+static MEDIA_PROXY_PORT: OnceLock<u16> = OnceLock::new();
+
+fn validate_media_http_url(url: &str) -> Result<String, String> {
+    let trimmed = url.trim();
+    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        Ok(trimmed.to_string())
+    } else {
+        Err("Only http:// and https:// URLs are supported".to_string())
+    }
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(val) = u8::from_str_radix(hex, 16) {
+                    out.push(val);
+                    i += 3;
+                    continue;
+                }
+            }
+        } else if bytes[i] == b'+' {
+            out.push(b' ');
+            i += 1;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+async fn handle_proxy_connection(mut stream: tokio::net::TcpStream, client: reqwest::Client) {
+    let mut buf = vec![0u8; 8192];
+    let n = match stream.read(&mut buf).await {
+        Ok(n) if n > 0 => n,
+        _ => return,
+    };
+
+    let req_text = String::from_utf8_lossy(&buf[..n]);
+    let first_line = req_text.lines().next().unwrap_or("");
+    let mut parts = first_line.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let path_and_query = parts.next().unwrap_or("");
+
+    if method.eq_ignore_ascii_case("OPTIONS") {
+        let resp = concat!(
+            "HTTP/1.1 204 No Content\r\n",
+            "Access-Control-Allow-Origin: *\r\n",
+            "Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n",
+            "Access-Control-Allow-Headers: Range, Content-Type\r\n",
+            "Connection: close\r\n\r\n"
+        );
+        let _ = stream.write_all(resp.as_bytes()).await;
+        return;
+    }
+
+    if !method.eq_ignore_ascii_case("GET") && !method.eq_ignore_ascii_case("HEAD") {
+        let _ = stream
+            .write_all(b"HTTP/1.1 405 Method Not Allowed\r\nConnection: close\r\n\r\n")
+            .await;
+        return;
+    }
+
+    let query = path_and_query.split_once('?').map(|(_, q)| q).unwrap_or("");
+    let target_url = query
+        .split('&')
+        .filter_map(|kv| kv.split_once('='))
+        .find(|(k, _)| *k == "url")
+        .map(|(_, v)| percent_decode(v))
+        .unwrap_or_default();
+
+    let Ok(valid_url) = validate_media_http_url(&target_url) else {
+        let _ = stream
+            .write_all(b"HTTP/1.1 400 Bad Request\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n")
+            .await;
+        return;
+    };
+
+    let mut req_builder = client
+        .get(&valid_url)
+        .header("User-Agent", "LaricoMediaPlayer/1.0")
+        .header("Icy-MetaData", "0");
+
+    for line in req_text.lines().skip(1) {
+        if let Some((name, value)) = line.split_once(':') {
+            if name.trim().eq_ignore_ascii_case("Range") {
+                req_builder = req_builder.header("Range", value.trim());
+            }
+        }
+    }
+
+    let mut upstream = match req_builder.send().await {
+        Ok(resp) => resp,
+        Err(_) => {
+            let _ = stream
+                .write_all(b"HTTP/1.1 502 Bad Gateway\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n")
+                .await;
+            return;
+        }
+    };
+
+    let status = upstream.status();
+    let status_line = format!(
+        "HTTP/1.1 {} {}\r\n",
+        status.as_u16(),
+        status.canonical_reason().unwrap_or("OK")
+    );
+
+    let mut headers = String::from(&status_line);
+    headers.push_str("Access-Control-Allow-Origin: *\r\n");
+    headers.push_str("Access-Control-Allow-Headers: Range, Content-Type\r\n");
+    headers.push_str("Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges, Content-Type\r\n");
+    headers.push_str("Connection: close\r\n");
+
+    let content_type = upstream
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("application/octet-stream");
+    headers.push_str(&format!("Content-Type: {}\r\n", content_type));
+
+    if let Some(len) = upstream.headers().get(reqwest::header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()) {
+        headers.push_str(&format!("Content-Length: {}\r\n", len));
+    }
+    if let Some(range) = upstream.headers().get(reqwest::header::CONTENT_RANGE).and_then(|v| v.to_str().ok()) {
+        headers.push_str(&format!("Content-Range: {}\r\n", range));
+    }
+    if let Some(accept) = upstream.headers().get(reqwest::header::ACCEPT_RANGES).and_then(|v| v.to_str().ok()) {
+        headers.push_str(&format!("Accept-Ranges: {}\r\n", accept));
+    }
+    headers.push_str("\r\n");
+
+    if stream.write_all(headers.as_bytes()).await.is_err() {
+        return;
+    }
+
+    if method.eq_ignore_ascii_case("HEAD") {
+        return;
+    }
+
+    while let Ok(Some(chunk)) = upstream.chunk().await {
+        if stream.write_all(&chunk).await.is_err() {
+            break;
+        }
+    }
+}
+
+#[tauri::command]
+async fn fetch_media_text(url: String) -> Result<String, String> {
+    let valid_url = validate_media_http_url(&url)?;
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| format!("Failed to build HTTP client: {}", e))?;
+
+    let mut resp = client
+        .get(&valid_url)
+        .header("User-Agent", "LaricoMediaPlayer/1.0")
+        .send()
+        .await
+        .map_err(|e| format!("Network request failed: {}", e))?;
+
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status().as_u16()));
+    }
+
+    let ct = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_lowercase();
+
+    let is_mpegurl = ct.contains("mpegurl");
+    if !is_mpegurl && (ct.starts_with("audio/") || ct.starts_with("video/")) {
+        return Err("BINARY_MEDIA_STREAM".to_string());
+    }
+
+    // Cap text playlist reads at 8 MB so an unlabelled infinite stream never hangs
+    const MAX_BYTES: usize = 8 * 1024 * 1024;
+    let mut buf = Vec::new();
+    while let Ok(Some(chunk)) = resp.chunk().await {
+        if buf.len() + chunk.len() > MAX_BYTES {
+            let remaining = MAX_BYTES.saturating_sub(buf.len());
+            buf.extend_from_slice(&chunk[..remaining]);
+            break;
+        }
+        buf.extend_from_slice(&chunk);
+    }
+
+    Ok(String::from_utf8_lossy(&buf).to_string())
+}
+
+#[tauri::command]
+async fn get_media_proxy_port() -> Result<u16, String> {
+    if let Some(&port) = MEDIA_PROXY_PORT.get() {
+        return Ok(port);
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .map_err(|e| format!("Failed to bind local media proxy: {}", e))?;
+    let port = listener
+        .local_addr()
+        .map_err(|e| format!("Failed to read proxy address: {}", e))?
+        .port();
+
+    let client = reqwest::Client::builder()
+        .build()
+        .map_err(|e| format!("Failed to build proxy HTTP client: {}", e))?;
+
+    tauri::async_runtime::spawn(async move {
+        loop {
+            let Ok((stream, _)) = listener.accept().await else {
+                continue;
+            };
+            let client_clone = client.clone();
+            tauri::async_runtime::spawn(async move {
+                handle_proxy_connection(stream, client_clone).await;
+            });
+        }
+    });
+
+    let _ = MEDIA_PROXY_PORT.set(port);
+    Ok(port)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1169,7 +1400,9 @@ pub fn run() {
             sync_preferences_to_postgres,
             load_preferences_from_postgres,
             sync_multi_sessions_to_postgres,
-            load_multi_sessions_from_postgres
+            load_multi_sessions_from_postgres,
+            fetch_media_text,
+            get_media_proxy_port
         ])
         .run(tauri::generate_context!())
         .expect("error while running Larico App");

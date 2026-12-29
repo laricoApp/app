@@ -5,6 +5,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import {
   Calculator as CalculatorIcon,
+  Disc3,
   Users,
   Wallet,
   Layers,
@@ -15,7 +16,9 @@ import {
   Laptop,
   Menu,
   X,
+  LogIn,
   LogOut,
+  Lock,
   ArrowLeft,
   ArrowRight,
   RefreshCw,
@@ -33,6 +36,7 @@ import SpotlightCard from '@/components/react-bits/SpotlightCard';
 import { AuthScreen } from '@/components/auth/AuthScreen';
 import { StorageSetup } from '@/components/auth/StorageSetup';
 import { Calculator } from '@/components/calculator/Calculator';
+import { MediaPlayer } from '@/components/media-player/MediaPlayer';
 import { MultiSession } from '@/components/multi-session/MultiSession';
 import { PreferencesPanel } from '@/components/preferences/PreferencesPanel';
 import { useToast } from '@/components/ui/ToastProvider';
@@ -296,13 +300,23 @@ export default function App() {
 
   const t = getTranslations(resolvedLocale);
 
-  const navItems: { id: ToolboxAppId; label: string; icon: typeof CalculatorIcon }[] = [
-    { id: 'calculator', label: t.nav.calculator, icon: CalculatorIcon },
-    { id: 'contacts', label: t.nav.contacts, icon: Users },
-    { id: 'wallet', label: t.nav.wallet, icon: Wallet },
-    { id: 'multi-session', label: t.nav.multiSession, icon: Layers },
-    { id: 'preferences', label: t.nav.preferences, icon: Settings }
+  const navItems: {
+    id: ToolboxAppId;
+    label: string;
+    icon: typeof CalculatorIcon;
+    requiresAuth: boolean;
+  }[] = [
+    { id: 'calculator', label: t.nav.calculator, icon: CalculatorIcon, requiresAuth: false },
+    { id: 'media-player', label: t.nav.mediaPlayer, icon: Disc3, requiresAuth: false },
+    { id: 'contacts', label: t.nav.contacts, icon: Users, requiresAuth: true },
+    { id: 'wallet', label: t.nav.wallet, icon: Wallet, requiresAuth: true },
+    { id: 'multi-session', label: t.nav.multiSession, icon: Layers, requiresAuth: true },
+    { id: 'preferences', label: t.nav.preferences, icon: Settings, requiresAuth: true }
   ];
+
+  const isUnlocked = isAuthenticated && !needsStorageSetup;
+  const activeNavItem = navItems.find((item) => item.id === activeApp);
+  const isLockedView = Boolean(activeNavItem?.requiresAuth && !isUnlocked);
 
   const upsertLocalAccount = (prefs: UserPreferences) => {
     const key = (prefs.email || prefs.username).trim().toLowerCase();
@@ -325,7 +339,6 @@ export default function App() {
     upsertLocalAccount(nextPrefs);
     setIsAuthenticated(true);
     setNeedsStorageSetup(isNewRegistration);
-    setActiveApp('calculator');
   };
 
   const handleStorageComplete = (nextPrefs: UserPreferences, passphrase?: string) => {
@@ -335,7 +348,6 @@ export default function App() {
     }
     upsertLocalAccount(nextPrefs);
     setNeedsStorageSetup(false);
-    setActiveApp('calculator');
   };
 
   const handleSavePreferences = (nextPrefs: UserPreferences) => {
@@ -349,6 +361,7 @@ export default function App() {
     setNeedsStorageSetup(false);
     setMasterPassphrase('');
     setIsAuthenticated(false);
+    setActiveApp('calculator');
     showToast({ variant: 'info', title: t.toast.loggedOut });
   };
 
@@ -542,65 +555,6 @@ export default function App() {
     }
   };
 
-  if (!isAuthenticated || needsStorageSetup) {
-    return (
-      <div className={styles.shellAuth}>
-        <header
-          className={styles.authTopbar}
-          data-tauri-drag-region
-          onMouseDown={handleWindowDragMouseDown}
-        >
-          <div className={styles.brand}>
-            <img src="/icon-192.png" alt="Larico App" className={styles.logo} />
-            <span className={styles.brandName}>{t.appName}</span>
-          </div>
-          <div className={styles.actions}>
-            <button type="button" className={styles.utilityBtn} onClick={cycleTheme}>
-              {preferences.theme === 'auto' ? (
-                <Laptop size={14} />
-              ) : preferences.theme === 'dark' ? (
-                <Moon size={14} />
-              ) : (
-                <Sun size={14} />
-              )}
-            </button>
-            <button type="button" className={styles.utilityBtn} onClick={cycleLocale}>
-              <Globe size={14} />
-              <span>
-                {preferences.locale === 'auto'
-                  ? `AUTO (${resolvedLocale.toUpperCase()})`
-                  : preferences.locale.toUpperCase()}
-              </span>
-            </button>
-          </div>
-        </header>
-        <main className={styles.content}>
-          {!isAuthenticated ? (
-            <AuthScreen
-              resolvedLocale={resolvedLocale}
-              resolvedTheme={resolvedTheme}
-              defaultPreferences={createDefaultPreferences()}
-              localAccounts={localAccounts}
-              onAuthenticated={handleAuthenticated}
-              onContinueGuest={() => {
-                setNeedsStorageSetup(false);
-                setIsAuthenticated(true);
-              }}
-            />
-          ) : (
-            <StorageSetup
-              preferences={preferences}
-              masterPassphrase={masterPassphrase}
-              resolvedLocale={resolvedLocale}
-              resolvedTheme={resolvedTheme}
-              onComplete={handleStorageComplete}
-            />
-          )}
-        </main>
-      </div>
-    );
-  }
-
   return (
     <div className={styles.appLayout}>
       {/* Left Sidebar */}
@@ -625,9 +579,10 @@ export default function App() {
         </div>
 
         <nav className={styles.sidebarNav} aria-label="Toolbox navigation">
-          {navItems.map(({ id, label, icon: Icon }) => {
+          {navItems.map(({ id, label, icon: Icon, requiresAuth }) => {
+            const isLocked = requiresAuth && !isUnlocked;
             const totalMsUnread =
-              id === 'multi-session'
+              id === 'multi-session' && isUnlocked
                 ? Object.values(sessionUnreadCounts).reduce((acc, n) => acc + n, 0)
                 : 0;
             return (
@@ -642,6 +597,14 @@ export default function App() {
               >
                 <Icon size={17} />
                 {!sidebarCollapsed && <span className={styles.sideNavLabel}>{label}</span>}
+                {isLocked &&
+                  (sidebarCollapsed ? (
+                    <span className={styles.sideCollapsedLockBadge}>
+                      <Lock size={9} />
+                    </span>
+                  ) : (
+                    <Lock size={13} className={styles.sideLockIcon} />
+                  ))}
                 {totalMsUnread > 0 && (
                   <span
                     className={
@@ -660,8 +623,8 @@ export default function App() {
           })}
 
           {/* Quick-access Multi-Session list in sidebar (expanded & collapsed) */}
-          <div className={styles.sideDivider} />
-          {!sidebarCollapsed ? (
+          {isUnlocked && <div className={styles.sideDivider} />}
+          {isUnlocked && !sidebarCollapsed ? (
             <div className={styles.sideSessionsSection}>
               <div className={styles.sideSectionHeader}>
                 <span className={styles.sideSectionLabel}>{t.nav.multiSession}</span>
@@ -752,7 +715,7 @@ export default function App() {
                 )}
               </div>
             </div>
-          ) : (
+          ) : isUnlocked ? (
             <div className={styles.sideSessionsCollapsed}>
               {multiSession.sessions.map((s) => {
                 const unread = sessionUnreadCounts[s.uuid] ?? 0;
@@ -823,36 +786,57 @@ export default function App() {
                 <Plus size={15} />
               </button>
             </div>
-          )}
+          ) : null}
         </nav>
 
         <div className={styles.sidebarFooter}>
-          <button
-            type="button"
-            className={styles.sideProfileBtn}
-            onClick={() => handleSelectApp('preferences')}
-            title={preferences.username || preferences.email}
-          >
-            <span className={styles.headerAvatarBtn}>
-              {preferences.avatarDataUrl ? (
-                <img
-                  src={preferences.avatarDataUrl}
-                  alt={preferences.username}
-                  className={styles.headerAvatarImg}
-                />
-              ) : (
-                (preferences.username.trim() || preferences.email.trim() || 'L')
-                  .slice(0, 1)
-                  .toUpperCase()
-              )}
-            </span>
-            {!sidebarCollapsed && (
-              <span className={styles.sideProfileMeta}>
-                <span className={styles.sideProfileName}>{preferences.username || 'User'}</span>
-                <span className={styles.sideProfileEmail}>{preferences.email || t.nav.preferences}</span>
+          {isAuthenticated ? (
+            <button
+              type="button"
+              className={styles.sideProfileBtn}
+              onClick={() => handleSelectApp('preferences')}
+              title={preferences.username || preferences.email}
+            >
+              <span className={styles.headerAvatarBtn}>
+                {preferences.avatarDataUrl ? (
+                  <img
+                    src={preferences.avatarDataUrl}
+                    alt={preferences.username}
+                    className={styles.headerAvatarImg}
+                  />
+                ) : (
+                  (preferences.username.trim() || preferences.email.trim() || 'L')
+                    .slice(0, 1)
+                    .toUpperCase()
+                )}
               </span>
-            )}
-          </button>
+              {!sidebarCollapsed && (
+                <span className={styles.sideProfileMeta}>
+                  <span className={styles.sideProfileName}>{preferences.username || 'User'}</span>
+                  <span className={styles.sideProfileEmail}>
+                    {preferences.email || t.nav.preferences}
+                  </span>
+                </span>
+              )}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={styles.sideProfileBtn}
+              onClick={() => handleSelectApp('preferences')}
+              title={t.auth.loginBtn}
+            >
+              <span className={styles.headerAvatarBtn}>
+                <LogIn size={15} />
+              </span>
+              {!sidebarCollapsed && (
+                <span className={styles.sideProfileMeta}>
+                  <span className={styles.sideProfileName}>{t.auth.loginBtn}</span>
+                  <span className={styles.sideProfileEmail}>{t.nav.preferences}</span>
+                </span>
+              )}
+            </button>
+          )}
         </div>
       </aside>
 
@@ -1006,14 +990,25 @@ export default function App() {
                   : preferences.locale.toUpperCase()}
               </span>
             </button>
-            <button
-              type="button"
-              className={`${styles.utilityBtn} ${styles.logoutDesktopBtn}`}
-              onClick={handleLogout}
-              title={t.auth.logoutBtn}
-            >
-              <LogOut size={14} />
-            </button>
+            {isAuthenticated ? (
+              <button
+                type="button"
+                className={`${styles.utilityBtn} ${styles.logoutDesktopBtn}`}
+                onClick={handleLogout}
+                title={t.auth.logoutBtn}
+              >
+                <LogOut size={14} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                className={`${styles.utilityBtn} ${styles.logoutDesktopBtn}`}
+                onClick={() => handleSelectApp('preferences')}
+                title={t.auth.loginBtn}
+              >
+                <LogIn size={14} />
+              </button>
+            )}
           </div>
         </header>
 
@@ -1036,80 +1031,122 @@ export default function App() {
                 exit={{ opacity: 0, y: -8, scale: 0.98 }}
                 transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
               >
-                {navItems.map(({ id, label, icon: Icon }) => (
+                {navItems.map(({ id, label, icon: Icon, requiresAuth }) => {
+                  const isLocked = requiresAuth && !isUnlocked;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`${styles.mobileNavBtn} ${activeApp === id ? styles.mobileNavBtnActive : ''}`}
+                      onClick={() => handleSelectApp(id)}
+                    >
+                      <Icon size={17} />
+                      <span className={styles.mobileNavLabel}>{label}</span>
+                      {isLocked && <Lock size={14} className={styles.sideLockIcon} />}
+                    </button>
+                  );
+                })}
+                {isAuthenticated ? (
                   <button
-                    key={id}
                     type="button"
-                    className={`${styles.mobileNavBtn} ${activeApp === id ? styles.mobileNavBtnActive : ''}`}
-                    onClick={() => handleSelectApp(id)}
+                    className={`${styles.mobileNavBtn} ${styles.mobileLogoutBtn}`}
+                    onClick={handleLogout}
                   >
-                    <Icon size={17} />
-                    <span>{label}</span>
+                    <LogOut size={17} />
+                    <span>{t.auth.logoutBtn}</span>
                   </button>
-                ))}
-                <button
-                  type="button"
-                  className={`${styles.mobileNavBtn} ${styles.mobileLogoutBtn}`}
-                  onClick={handleLogout}
-                >
-                  <LogOut size={17} />
-                  <span>{t.auth.logoutBtn}</span>
-                </button>
+                ) : (
+                  <button
+                    type="button"
+                    className={styles.mobileNavBtn}
+                    onClick={() => handleSelectApp('preferences')}
+                  >
+                    <LogIn size={17} />
+                    <span>{t.auth.loginBtn}</span>
+                  </button>
+                )}
               </motion.nav>
             </>
           )}
         </AnimatePresence>
 
         <main className={`${styles.content} ${showEmbeddedUrlBar ? styles.contentEmbedded : ''}`}>
-          {activeApp === 'calculator' && <Calculator locale={resolvedLocale} />}
+          {isLockedView ? (
+            !isAuthenticated ? (
+              <AuthScreen
+                resolvedLocale={resolvedLocale}
+                resolvedTheme={resolvedTheme}
+                defaultPreferences={createDefaultPreferences()}
+                localAccounts={localAccounts}
+                onAuthenticated={handleAuthenticated}
+                onContinueGuest={() => setActiveApp('calculator')}
+              />
+            ) : (
+              <StorageSetup
+                preferences={preferences}
+                masterPassphrase={masterPassphrase}
+                resolvedLocale={resolvedLocale}
+                resolvedTheme={resolvedTheme}
+                onComplete={handleStorageComplete}
+              />
+            )
+          ) : (
+            <>
+              {activeApp === 'calculator' && <Calculator locale={resolvedLocale} />}
 
-          {activeApp === 'contacts' && (
-            <SpotlightCard
-              className={styles.comingCard}
-              theme={resolvedTheme}
-              spotlightColor={spotlightColor}
-            >
-              <span className={styles.comingBadge}>{t.comingSoon.badge}</span>
-              <h2 className={styles.comingTitle}>{t.comingSoon.contactsTitle}</h2>
-              <p className={styles.comingDesc}>{t.comingSoon.contactsDesc}</p>
-            </SpotlightCard>
-          )}
+              {activeApp === 'media-player' && (
+                <MediaPlayer locale={resolvedLocale} resolvedTheme={resolvedTheme} />
+              )}
 
-          {activeApp === 'wallet' && (
-            <SpotlightCard
-              className={styles.comingCard}
-              theme={resolvedTheme}
-              spotlightColor={spotlightColor}
-            >
-              <span className={styles.comingBadge}>{t.comingSoon.badge}</span>
-              <h2 className={styles.comingTitle}>{t.comingSoon.walletTitle}</h2>
-              <p className={styles.comingDesc}>{t.comingSoon.walletDesc}</p>
-            </SpotlightCard>
-          )}
+              {activeApp === 'contacts' && (
+                <SpotlightCard
+                  className={styles.comingCard}
+                  theme={resolvedTheme}
+                  spotlightColor={spotlightColor}
+                >
+                  <span className={styles.comingBadge}>{t.comingSoon.badge}</span>
+                  <h2 className={styles.comingTitle}>{t.comingSoon.contactsTitle}</h2>
+                  <p className={styles.comingDesc}>{t.comingSoon.contactsDesc}</p>
+                </SpotlightCard>
+              )}
 
-          {activeApp === 'multi-session' && (
-            <MultiSession
-              locale={resolvedLocale}
-              resolvedTheme={resolvedTheme}
-              multiSession={multiSession}
-              currentUuid={msCurrentUuid}
-              onSelectUuid={setMsCurrentUuid}
-              showManager={msShowManager}
-              onToggleManager={setMsShowManager}
-              showAddFormSignal={msAddSignal}
-              isOverlayOpen={menuOpen}
-            />
-          )}
+              {activeApp === 'wallet' && (
+                <SpotlightCard
+                  className={styles.comingCard}
+                  theme={resolvedTheme}
+                  spotlightColor={spotlightColor}
+                >
+                  <span className={styles.comingBadge}>{t.comingSoon.badge}</span>
+                  <h2 className={styles.comingTitle}>{t.comingSoon.walletTitle}</h2>
+                  <p className={styles.comingDesc}>{t.comingSoon.walletDesc}</p>
+                </SpotlightCard>
+              )}
 
-          {activeApp === 'preferences' && (
-            <PreferencesPanel
-              preferences={preferences}
-              masterPassphrase={masterPassphrase}
-              onMasterPassphraseChange={setMasterPassphrase}
-              resolvedLocale={resolvedLocale}
-              onSave={handleSavePreferences}
-              onLogout={handleLogout}
-            />
+              {activeApp === 'multi-session' && (
+                <MultiSession
+                  locale={resolvedLocale}
+                  resolvedTheme={resolvedTheme}
+                  multiSession={multiSession}
+                  currentUuid={msCurrentUuid}
+                  onSelectUuid={setMsCurrentUuid}
+                  showManager={msShowManager}
+                  onToggleManager={setMsShowManager}
+                  showAddFormSignal={msAddSignal}
+                  isOverlayOpen={menuOpen}
+                />
+              )}
+
+              {activeApp === 'preferences' && (
+                <PreferencesPanel
+                  preferences={preferences}
+                  masterPassphrase={masterPassphrase}
+                  onMasterPassphraseChange={setMasterPassphrase}
+                  resolvedLocale={resolvedLocale}
+                  onSave={handleSavePreferences}
+                  onLogout={handleLogout}
+                />
+              )}
+            </>
           )}
         </main>
       </div>

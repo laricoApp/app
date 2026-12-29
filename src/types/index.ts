@@ -8,7 +8,48 @@ export type ThemeMode = 'auto' | 'light' | 'dark';
 
 export type CurrencyCode = 'USD' | 'PEN';
 
-export type ToolboxAppId = 'calculator' | 'contacts' | 'wallet' | 'multi-session' | 'preferences';
+export type ToolboxAppId =
+  | 'calculator'
+  | 'media-player'
+  | 'contacts'
+  | 'wallet'
+  | 'multi-session'
+  | 'preferences';
+
+export type MediaSourceFormat = 'mp3' | 'aac' | 'mp4' | 'm3u' | 'm3u8' | 'json' | 'stream';
+
+export type MediaKind = 'audio' | 'video';
+
+export type RepeatMode = 'off' | 'all' | 'one';
+
+export interface MediaTrack {
+  id: string;
+  title: string;
+  artist: string;
+  album?: string;
+  url: string;
+  artwork?: string;
+  duration?: number;
+  kind: MediaKind;
+  format: MediaSourceFormat;
+  group?: string;
+  favorite?: boolean;
+}
+
+export interface MediaFolder {
+  id: string;
+  name: string;
+  parentId: string | null;
+  createdAt: number;
+}
+
+export interface MediaPlaylist {
+  id: string;
+  name: string;
+  folderId: string | null;
+  tracks: MediaTrack[];
+  updatedAt: number;
+}
 
 export type StorageProvider = 'local' | 'dropbox' | 'google-drive' | 'onedrive';
 
