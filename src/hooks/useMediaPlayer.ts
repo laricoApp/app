@@ -374,6 +374,46 @@ export function useMediaPlayer() {
     setCurrentTime(el.currentTime);
   }, []);
 
+  const seekBy = useCallback(
+    (deltaSeconds: number) => {
+      const el = mediaRef.current;
+      if (!el || isLive) return;
+      const maxDur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : Infinity;
+      const next = Math.min(maxDur, Math.max(0, el.currentTime + deltaSeconds));
+      el.currentTime = next;
+      setCurrentTime(next);
+    },
+    [isLive]
+  );
+
+  const togglePictureInPicture = useCallback(async () => {
+    const el = mediaRef.current;
+    if (!el || !hasVideoTrack) return;
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+      } else if (document.pictureInPictureEnabled && el.requestPictureInPicture) {
+        await el.requestPictureInPicture();
+      }
+    } catch {
+      // Ignore PiP unsupported / user-gesture errors
+    }
+  }, [hasVideoTrack]);
+
+  const toggleFullscreen = useCallback(async () => {
+    const el = mediaRef.current;
+    if (!el || !hasVideoTrack) return;
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else if (el.requestFullscreen) {
+        await el.requestFullscreen();
+      }
+    } catch {
+      // Ignore fullscreen errors
+    }
+  }, [hasVideoTrack]);
+
   const setVolume = useCallback((val: number) => {
     const clamped = Math.min(1, Math.max(0, val));
     setVolumeState(clamped);
@@ -558,6 +598,164 @@ export function useMediaPlayer() {
     }
   };
 
+  // Browser & OS MediaSession API integration (macOS Now Playing, iOS/Android lock screen, Windows SMTC, media keys)
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+
+    if (!currentTrack) {
+      ms.metadata = null;
+      ms.playbackState = 'none';
+      try {
+        ms.setPositionState();
+      } catch {
+        // Ignore
+      }
+      return;
+    }
+
+    const artworkUrl = currentTrack.artwork || '/icon-192.png';
+    try {
+      ms.metadata = new MediaMetadata({
+        title: currentTrack.title,
+        artist: currentTrack.artist || 'Larico App',
+        album: currentTrack.album || currentTrack.group || 'Larico Media Player',
+        artwork: [
+          { src: artworkUrl, sizes: '96x96' },
+          { src: artworkUrl, sizes: '128x128' },
+          { src: artworkUrl, sizes: '192x192' },
+          { src: artworkUrl, sizes: '256x256' },
+          { src: artworkUrl, sizes: '384x384' },
+          { src: artworkUrl, sizes: '512x512' }
+        ]
+      });
+    } catch {
+      // Ignore MediaMetadata errors
+    }
+
+    ms.playbackState = isPlaying ? 'playing' : 'paused';
+  }, [currentTrack, isPlaying]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    if (!currentTrack || isLive || !Number.isFinite(duration) || duration <= 0) {
+      try {
+        ms.setPositionState();
+      } catch {
+        // Ignore
+      }
+      return;
+    }
+    try {
+      ms.setPositionState({
+        duration,
+        playbackRate,
+        position: Math.min(Math.max(0, currentTime), duration)
+      });
+    } catch {
+      // Ignore invalid position state
+    }
+  }, [currentTrack, currentTime, duration, isLive, playbackRate]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+
+    const handlers: [MediaSessionAction, MediaSessionActionHandler | null][] = [
+      [
+        'play',
+        () => {
+          const el = mediaRef.current;
+          if (!el) return;
+          if (el.paused) {
+            togglePlay();
+          }
+        }
+      ],
+      ['pause', () => mediaRef.current?.pause()],
+      ['previoustrack', () => playPrevious()],
+      ['nexttrack', () => playNext()],
+      [
+        'seekbackward',
+        (details) => {
+          seekBy(-(details?.seekOffset ?? 10));
+        }
+      ],
+      [
+        'seekforward',
+        (details) => {
+          seekBy(details?.seekOffset ?? 10);
+        }
+      ],
+      [
+        'seekto',
+        (details) => {
+          if (typeof details?.seekTime === 'number') {
+            seekTo(details.seekTime);
+          }
+        }
+      ],
+      [
+        'stop',
+        () => {
+          if (mediaRef.current) {
+            mediaRef.current.pause();
+            mediaRef.current.currentTime = 0;
+          }
+        }
+      ]
+    ];
+
+    for (const [action, handler] of handlers) {
+      try {
+        ms.setActionHandler(action, handler);
+      } catch {
+        // Action not supported on this platform
+      }
+    }
+
+    return () => {
+      for (const [action] of handlers) {
+        try {
+          ms.setActionHandler(action, null);
+        } catch {
+          // Ignore
+        }
+      }
+    };
+  }, [playNext, playPrevious, seekBy, seekTo, togglePlay]);
+
+  // Hardware media key fallback (desktop keyboards, remotes, car/Bluetooth HID)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!currentTrack && queue.length === 0) return;
+      switch (e.key) {
+        case 'MediaPlayPause':
+          e.preventDefault();
+          togglePlay();
+          break;
+        case 'MediaTrackNext':
+          e.preventDefault();
+          playNext();
+          break;
+        case 'MediaTrackPrevious':
+          e.preventDefault();
+          playPrevious();
+          break;
+        case 'MediaStop':
+          e.preventDefault();
+          if (mediaRef.current) {
+            mediaRef.current.pause();
+            mediaRef.current.currentTime = 0;
+          }
+          break;
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [currentTrack, playNext, playPrevious, queue.length, togglePlay]);
+
   return {
     mediaRef,
     mediaHandlers,
@@ -583,6 +781,9 @@ export function useMediaPlayer() {
     playNext,
     playPrevious,
     seekTo,
+    seekBy,
+    togglePictureInPicture,
+    toggleFullscreen,
     setVolume,
     toggleMute,
     setPlaybackRate,

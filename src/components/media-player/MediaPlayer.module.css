@@ -171,6 +171,30 @@
   }
 }
 
+.stageTopActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.stageActionIconBtn {
+  appearance: none;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface-2);
+  color: var(--color-text-secondary);
+  width: 28px;
+  height: 28px;
+  border-radius: 0.55rem;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.stageActionIconBtn:hover {
+  color: var(--color-text);
+  border-color: var(--color-primary);
+}
+
 .viewSwitcher {
   display: inline-flex;
   background-color: var(--color-surface-2);

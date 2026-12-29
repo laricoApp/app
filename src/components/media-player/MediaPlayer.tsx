@@ -13,14 +13,18 @@ import {
   ListMusic,
   ListPlus,
   Loader2,
+  Maximize2,
   Music,
   Pause,
   Pencil,
+  PictureInPicture2,
   Play,
   Plus,
   Radio,
   Repeat,
   Repeat1,
+  RotateCcw,
+  RotateCw,
   Save,
   Search,
   Shuffle,
@@ -122,6 +126,9 @@ export function MediaPlayer({ locale, resolvedTheme, mediaPlayer }: MediaPlayerP
     playNext,
     playPrevious,
     seekTo,
+    seekBy,
+    togglePictureInPicture,
+    toggleFullscreen,
     setVolume,
     toggleMute,
     setPlaybackRate,
@@ -660,27 +667,49 @@ export function MediaPlayer({ locale, resolvedTheme, mediaPlayer }: MediaPlayerP
             </span>
 
             {hasVideoTrack && currentTrack && (
-              <div className={styles.viewSwitcher}>
-                <button
-                  type="button"
-                  className={`${styles.viewSwitchBtn} ${
-                    viewMode === 'music' ? styles.viewSwitchBtnActive : ''
-                  }`}
-                  onClick={() => setViewMode('music')}
-                >
-                  <Music size={13} />
-                  <span>{t.musicView}</span>
-                </button>
-                <button
-                  type="button"
-                  className={`${styles.viewSwitchBtn} ${
-                    viewMode === 'video' ? styles.viewSwitchBtnActive : ''
-                  }`}
-                  onClick={() => setViewMode('video')}
-                >
-                  <Film size={13} />
-                  <span>{t.videoView}</span>
-                </button>
+              <div className={styles.stageTopActions}>
+                <div className={styles.viewSwitcher}>
+                  <button
+                    type="button"
+                    className={`${styles.viewSwitchBtn} ${
+                      viewMode === 'music' ? styles.viewSwitchBtnActive : ''
+                    }`}
+                    onClick={() => setViewMode('music')}
+                  >
+                    <Music size={13} />
+                    <span>{t.musicView}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`${styles.viewSwitchBtn} ${
+                      viewMode === 'video' ? styles.viewSwitchBtnActive : ''
+                    }`}
+                    onClick={() => setViewMode('video')}
+                  >
+                    <Film size={13} />
+                    <span>{t.videoView}</span>
+                  </button>
+                </div>
+                {viewMode === 'video' && (
+                  <>
+                    <button
+                      type="button"
+                      className={styles.stageActionIconBtn}
+                      onClick={() => void togglePictureInPicture()}
+                      title="Picture-in-Picture"
+                    >
+                      <PictureInPicture2 size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.stageActionIconBtn}
+                      onClick={() => void toggleFullscreen()}
+                      title="Fullscreen"
+                    >
+                      <Maximize2 size={14} />
+                    </button>
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -829,6 +858,16 @@ export function MediaPlayer({ locale, resolvedTheme, mediaPlayer }: MediaPlayerP
                 <SkipBack size={20} />
               </button>
 
+              <button
+                type="button"
+                className={styles.iconControlBtn}
+                onClick={() => seekBy(-10)}
+                disabled={!currentTrack || isLive}
+                title="-10s"
+              >
+                <RotateCcw size={16} />
+              </button>
+
               <Button
                 type="button"
                 hoverScale={1.05}
@@ -846,6 +885,16 @@ export function MediaPlayer({ locale, resolvedTheme, mediaPlayer }: MediaPlayerP
                   <Play size={22} className={styles.playIconOffset} />
                 )}
               </Button>
+
+              <button
+                type="button"
+                className={styles.iconControlBtn}
+                onClick={() => seekBy(10)}
+                disabled={!currentTrack || isLive}
+                title="+10s"
+              >
+                <RotateCw size={16} />
+              </button>
 
               <button
                 type="button"
