@@ -27,7 +27,14 @@ import {
   Plus,
   ExternalLink,
   PanelLeftClose,
-  PanelLeftOpen
+  PanelLeftOpen,
+  Play,
+  Pause,
+  SkipBack,
+  SkipForward,
+  Volume2,
+  VolumeX,
+  Loader2
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import NumberFlow, { continuous } from '@number-flow/react';
@@ -41,6 +48,7 @@ import { MultiSession } from '@/components/multi-session/MultiSession';
 import { PreferencesPanel } from '@/components/preferences/PreferencesPanel';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useMultiSession } from '@/hooks/useMultiSession';
+import { useMediaPlayer } from '@/hooks/useMediaPlayer';
 import { isTauriDesktop, multiSessionBridge } from '@/utils/multiSessionBridge';
 import {
   initNativeNotificationListener,
@@ -148,6 +156,7 @@ export default function App() {
     accountKey: (preferences.email || preferences.username || '').trim().toLowerCase(),
     masterPassphrase
   });
+  const mediaPlayer = useMediaPlayer();
   const preferencesRef = useRef(preferences);
   preferencesRef.current = preferences;
   const passphraseRef = useRef(masterPassphrase);
@@ -605,6 +614,11 @@ export default function App() {
                   ) : (
                     <Lock size={13} className={styles.sideLockIcon} />
                   ))}
+                {id === 'media-player' &&
+                  mediaPlayer.isPlaying &&
+                  activeApp !== 'media-player' && (
+                    <span className={styles.sidePlayingDot} aria-label="Playing" />
+                  )}
                 {totalMsUnread > 0 && (
                   <span
                     className={
@@ -957,8 +971,116 @@ export default function App() {
               </div>
             </div>
           ) : (
-            <div className={styles.topToolTitle}>
-              {navItems.find((n) => n.id === activeApp)?.label}
+            <div className={styles.topToolWrap}>
+              <div className={styles.topToolTitle}>
+                {navItems.find((n) => n.id === activeApp)?.label}
+              </div>
+
+              {(activeApp !== 'media-player' || isLockedView) && mediaPlayer.currentTrack && (
+                <div className={styles.topMiniPlayer} data-no-drag="true">
+                  <button
+                    type="button"
+                    className={styles.miniPlayerInfo}
+                    onClick={() => handleSelectApp('media-player')}
+                    title={t.nav.mediaPlayer}
+                  >
+                    <span
+                      className={`${styles.miniPlayerDisc} ${
+                        mediaPlayer.isPlaying ? styles.miniPlayerDiscSpin : ''
+                      }`}
+                    >
+                      {mediaPlayer.currentTrack.artwork ? (
+                        <img
+                          src={mediaPlayer.currentTrack.artwork}
+                          alt=""
+                          className={styles.miniPlayerArt}
+                        />
+                      ) : (
+                        <Disc3 size={14} />
+                      )}
+                    </span>
+                    <span className={styles.miniPlayerText}>
+                      <span className={styles.miniPlayerTitle}>
+                        {mediaPlayer.currentTrack.title}
+                      </span>
+                      <span className={styles.miniPlayerSub}>
+                        {mediaPlayer.currentTrack.artist}
+                      </span>
+                    </span>
+                  </button>
+
+                  <div className={styles.miniPlayerControls}>
+                    <button
+                      type="button"
+                      className={styles.miniCtrlBtn}
+                      onClick={() => mediaPlayer.playPrevious()}
+                      disabled={mediaPlayer.queue.length === 0}
+                      title="Previous"
+                    >
+                      <SkipBack size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.miniPlayBtn}
+                      onClick={() => mediaPlayer.togglePlay()}
+                      disabled={mediaPlayer.queue.length === 0}
+                      title={mediaPlayer.isPlaying ? 'Pause' : 'Play'}
+                    >
+                      {mediaPlayer.isBuffering ? (
+                        <Loader2 size={14} className={styles.miniSpin} />
+                      ) : mediaPlayer.isPlaying ? (
+                        <Pause size={14} />
+                      ) : (
+                        <Play size={14} />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.miniCtrlBtn}
+                      onClick={() => mediaPlayer.playNext()}
+                      disabled={mediaPlayer.queue.length === 0}
+                      title="Next"
+                    >
+                      <SkipForward size={14} />
+                    </button>
+                    <div className={styles.miniVolumeWrap}>
+                      <button
+                        type="button"
+                        className={styles.miniCtrlBtn}
+                        onClick={() => mediaPlayer.toggleMute()}
+                        title={mediaPlayer.isMuted ? 'Unmute' : 'Mute'}
+                      >
+                        {mediaPlayer.isMuted || mediaPlayer.volume === 0 ? (
+                          <VolumeX size={14} />
+                        ) : (
+                          <Volume2 size={14} />
+                        )}
+                      </button>
+                      <div className={styles.miniVolumePopover}>
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.01}
+                          value={mediaPlayer.isMuted ? 0 : mediaPlayer.volume}
+                          onChange={(e) => mediaPlayer.setVolume(Number(e.target.value))}
+                          className={styles.miniVolumeSlider}
+                          aria-label="Volume"
+                        />
+                        <span className={styles.miniVolumePct}>
+                          <NumberFlow
+                            value={Math.round(
+                              (mediaPlayer.isMuted ? 0 : mediaPlayer.volume) * 100
+                            )}
+                            suffix="%"
+                            plugins={[continuous]}
+                          />
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -1070,7 +1192,28 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        <main className={`${styles.content} ${showEmbeddedUrlBar ? styles.contentEmbedded : ''}`}>
+        <main
+          className={`${styles.content} ${showEmbeddedUrlBar ? styles.contentEmbedded : ''} ${
+            !isLockedView && activeApp === 'media-player' ? styles.contentFixed : ''
+          }`}
+        >
+          {/* Keep MediaPlayer mounted while a track is active so playback continues across apps */}
+          {((!isLockedView && activeApp === 'media-player') || mediaPlayer.currentTrack !== null) && (
+            <div
+              className={
+                !isLockedView && activeApp === 'media-player'
+                  ? styles.mediaPlayerHost
+                  : styles.mediaPlayerHidden
+              }
+            >
+              <MediaPlayer
+                locale={resolvedLocale}
+                resolvedTheme={resolvedTheme}
+                mediaPlayer={mediaPlayer}
+              />
+            </div>
+          )}
+
           {isLockedView ? (
             !isAuthenticated ? (
               <AuthScreen
@@ -1093,10 +1236,6 @@ export default function App() {
           ) : (
             <>
               {activeApp === 'calculator' && <Calculator locale={resolvedLocale} />}
-
-              {activeApp === 'media-player' && (
-                <MediaPlayer locale={resolvedLocale} resolvedTheme={resolvedTheme} />
-              )}
 
               {activeApp === 'contacts' && (
                 <SpotlightCard

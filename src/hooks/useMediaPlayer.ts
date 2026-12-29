@@ -330,17 +330,22 @@ export function useMediaPlayer() {
       setIsPlaying(true);
       setCurrentTrackId(queue[nextIdx].id);
     } else if (repeat === 'all') {
-      lastLoadedIdRef.current = null;
-      setIsPlaying(true);
-      setCurrentTrackId(queue[0].id);
+      const first = queue[0];
+      if (first.id === currentTrackId) {
+        void loadAndPlayTrack(first, true);
+      } else {
+        lastLoadedIdRef.current = null;
+        setIsPlaying(true);
+        setCurrentTrackId(first.id);
+      }
     } else {
       setIsPlaying(false);
     }
-  }, [currentIndex, currentTrackId, queue, repeat, shuffle]);
+  }, [currentIndex, currentTrackId, loadAndPlayTrack, queue, repeat, shuffle]);
 
   const playPrevious = useCallback(() => {
     if (queue.length === 0) return;
-    if (mediaRef.current && mediaRef.current.currentTime > 3) {
+    if (mediaRef.current && mediaRef.current.currentTime > 3 && !isLive) {
       mediaRef.current.currentTime = 0;
       setCurrentTime(0);
       return;
@@ -351,11 +356,16 @@ export function useMediaPlayer() {
       setIsPlaying(true);
       setCurrentTrackId(queue[prevIdx].id);
     } else if (repeat === 'all') {
-      lastLoadedIdRef.current = null;
-      setIsPlaying(true);
-      setCurrentTrackId(queue[queue.length - 1].id);
+      const last = queue[queue.length - 1];
+      if (last.id === currentTrackId) {
+        void loadAndPlayTrack(last, true);
+      } else {
+        lastLoadedIdRef.current = null;
+        setIsPlaying(true);
+        setCurrentTrackId(last.id);
+      }
     }
-  }, [currentIndex, queue, repeat]);
+  }, [currentIndex, currentTrackId, isLive, loadAndPlayTrack, queue, repeat]);
 
   const seekTo = useCallback((seconds: number) => {
     const el = mediaRef.current;

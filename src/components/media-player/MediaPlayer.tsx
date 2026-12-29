@@ -55,6 +55,7 @@ import styles from './MediaPlayer.module.css';
 export interface MediaPlayerProps {
   locale: Locale;
   resolvedTheme: 'light' | 'dark';
+  mediaPlayer: ReturnType<typeof useMediaPlayer>;
 }
 
 function formatTime(seconds: number): string {
@@ -90,7 +91,7 @@ const PHASE2_SOURCES = [
 
 const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 2];
 
-export function MediaPlayer({ locale, resolvedTheme }: MediaPlayerProps) {
+export function MediaPlayer({ locale, resolvedTheme, mediaPlayer }: MediaPlayerProps) {
   const t = getTranslations(locale).mediaPlayer;
   const { showToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -130,7 +131,7 @@ export function MediaPlayer({ locale, resolvedTheme }: MediaPlayerProps) {
     clearQueue,
     updateTrack,
     replaceQueue
-  } = useMediaPlayer();
+  } = mediaPlayer;
 
   const {
     folders,
