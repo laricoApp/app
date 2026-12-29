@@ -49,6 +49,7 @@ import { PreferencesPanel } from '@/components/preferences/PreferencesPanel';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useMultiSession } from '@/hooks/useMultiSession';
 import { useMediaPlayer } from '@/hooks/useMediaPlayer';
+import { loadYtmAuth, saveYtmAuth } from '@/utils/youtubeMusic';
 import { isTauriDesktop, multiSessionBridge } from '@/utils/multiSessionBridge';
 import {
   initNativeNotificationListener,
@@ -167,6 +168,17 @@ export default function App() {
     const applyOauthToken = async (token: string) => {
       const pending = window.localStorage.getItem('larico_pending_oauth_provider');
       window.localStorage.removeItem('larico_pending_oauth_provider');
+
+      if (pending === 'youtube') {
+        const ytm = loadYtmAuth();
+        saveYtmAuth({ ...ytm, accessToken: token });
+        window.dispatchEvent(new CustomEvent('larico-ytm-token', { detail: token }));
+        showToast({
+          variant: 'success',
+          title: 'YouTube Music connected'
+        });
+        return;
+      }
 
       const current = preferencesRef.current;
       const nextProvider =

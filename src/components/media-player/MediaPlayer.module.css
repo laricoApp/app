@@ -232,8 +232,10 @@
 .stageVisual {
   flex: 1;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 0.5rem;
   min-height: 180px;
   overflow: hidden;
 }
@@ -247,6 +249,15 @@
   object-fit: contain;
 }
 
+.videoElement iframe {
+  width: 100%;
+  height: 100%;
+  min-height: 220px;
+  border: 0;
+  border-radius: 0.9rem;
+  display: block;
+}
+
 .videoVisible {
   display: block;
 }
@@ -257,6 +268,24 @@
   height: 1px;
   opacity: 0;
   pointer-events: none;
+}
+
+/* YouTube IFrame API ToS requires visible >= 200x200 player when playing */
+.ytAudioCompliant {
+  width: 240px;
+  height: 200px;
+  border-radius: 0.75rem;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.16);
+  flex-shrink: 0;
+}
+
+.ytAudioCompliant iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
 }
 
 .musicStage {

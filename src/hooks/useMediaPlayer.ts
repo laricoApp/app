@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import Hls from 'hls.js';
 import { LOCAL_IDB_PREFIX, resolveLocalMediaUrl } from '@/utils/localMediaStore';
+import { fetchYtmSimilarTracks, loadYtmAuth } from '@/utils/youtubeMusic';
 import type { MediaTrack, RepeatMode } from '@/types';
 
 const MEDIA_QUEUE_KEY = 'larico_media_queue_v1';
@@ -73,7 +74,9 @@ export function useMediaPlayer() {
   const [playbackRate, setPlaybackRateState] = useState(1);
   const [shuffle, setShuffle] = useState(false);
   const [repeat, setRepeat] = useState<RepeatMode>('all');
+  const [autoplaySimilar, setAutoplaySimilar] = useState(true);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
+  const [ytSeekTarget, setYtSeekTarget] = useState<{ seconds: number; seq: number } | null>(null);
 
   const currentIndex = queue.findIndex((t) => t.id === currentTrackId);
   const currentTrack = currentIndex >= 0 ? queue[currentIndex] : null;
@@ -199,6 +202,17 @@ export function useMediaPlayer() {
       setHasVideoTrack(track.kind === 'video');
       setIsBuffering(autoplay);
 
+      if (track.youtubeVideoId) {
+        if (el) {
+          el.removeAttribute('src');
+        }
+        setHasVideoTrack(true);
+        setIsLive(false);
+        setIsPlaying(autoplay);
+        setIsBuffering(false);
+        return;
+      }
+
       if (track.url.startsWith(LOCAL_IDB_PREFIX)) {
         try {
           const blobUrl = await resolveLocalMediaUrl(track.url);
@@ -265,6 +279,10 @@ export function useMediaPlayer() {
       const target = queue.find((t) => t.id === trackId);
       if (!target) return;
       if (currentTrackId === trackId) {
+        if (target.youtubeVideoId) {
+          setIsPlaying((p) => !p);
+          return;
+        }
         const el = mediaRef.current;
         if (el) {
           if (el.paused) {
@@ -290,14 +308,19 @@ export function useMediaPlayer() {
   );
 
   const togglePlay = useCallback(() => {
-    const el = mediaRef.current;
-    if (!el || !currentTrack) {
-      if (queue.length > 0 && !currentTrack) {
+    if (!currentTrack) {
+      if (queue.length > 0) {
         setIsPlaying(true);
         setCurrentTrackId(queue[0].id);
       }
       return;
     }
+    if (currentTrack.youtubeVideoId) {
+      setIsPlaying((p) => !p);
+      return;
+    }
+    const el = mediaRef.current;
+    if (!el) return;
     if (el.paused) {
       setPlaybackError(null);
       if (!el.getAttribute('src') && !hlsRef.current) {
@@ -329,6 +352,24 @@ export function useMediaPlayer() {
       lastLoadedIdRef.current = null;
       setIsPlaying(true);
       setCurrentTrackId(queue[nextIdx].id);
+    } else if (autoplaySimilar && currentTrack?.youtubeVideoId) {
+      const auth = loadYtmAuth();
+      if (auth.accessToken || auth.apiKey) {
+        void fetchYtmSimilarTracks(currentTrack, auth)
+          .then((similar) => {
+            if (similar.length > 0) {
+              setQueue((prev) => [...prev, ...similar]);
+              lastLoadedIdRef.current = null;
+              setIsPlaying(true);
+              setCurrentTrackId(similar[0].id);
+            } else {
+              setIsPlaying(false);
+            }
+          })
+          .catch(() => setIsPlaying(false));
+        return;
+      }
+      setIsPlaying(false);
     } else if (repeat === 'all') {
       const first = queue[0];
       if (first.id === currentTrackId) {
@@ -341,7 +382,7 @@ export function useMediaPlayer() {
     } else {
       setIsPlaying(false);
     }
-  }, [currentIndex, currentTrackId, loadAndPlayTrack, queue, repeat, shuffle]);
+  }, [autoplaySimilar, currentIndex, currentTrack, currentTrackId, loadAndPlayTrack, queue, repeat, shuffle]);
 
   const playPrevious = useCallback(() => {
     if (queue.length === 0) return;
@@ -367,23 +408,41 @@ export function useMediaPlayer() {
     }
   }, [currentIndex, currentTrackId, isLive, loadAndPlayTrack, queue, repeat]);
 
-  const seekTo = useCallback((seconds: number) => {
-    const el = mediaRef.current;
-    if (!el || !Number.isFinite(seconds)) return;
-    el.currentTime = Math.max(0, seconds);
-    setCurrentTime(el.currentTime);
-  }, []);
+  const seekTo = useCallback(
+    (seconds: number) => {
+      if (!Number.isFinite(seconds)) return;
+      const clamped = Math.max(0, seconds);
+      if (currentTrack?.youtubeVideoId) {
+        setYtSeekTarget((prev) => ({ seconds: clamped, seq: (prev?.seq ?? 0) + 1 }));
+        setCurrentTime(clamped);
+        return;
+      }
+      const el = mediaRef.current;
+      if (!el) return;
+      el.currentTime = clamped;
+      setCurrentTime(el.currentTime);
+    },
+    [currentTrack]
+  );
 
   const seekBy = useCallback(
     (deltaSeconds: number) => {
+      if (isLive) return;
+      if (currentTrack?.youtubeVideoId) {
+        const maxDur = duration > 0 ? duration : Infinity;
+        const next = Math.min(maxDur, Math.max(0, currentTime + deltaSeconds));
+        setYtSeekTarget((prev) => ({ seconds: next, seq: (prev?.seq ?? 0) + 1 }));
+        setCurrentTime(next);
+        return;
+      }
       const el = mediaRef.current;
-      if (!el || isLive) return;
+      if (!el) return;
       const maxDur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : Infinity;
       const next = Math.min(maxDur, Math.max(0, el.currentTime + deltaSeconds));
       el.currentTime = next;
       setCurrentTime(next);
     },
-    [isLive]
+    [currentTime, currentTrack, duration, isLive]
   );
 
   const togglePictureInPicture = useCallback(async () => {
@@ -804,8 +863,16 @@ export function useMediaPlayer() {
     playbackRate,
     shuffle,
     repeat,
+    autoplaySimilar,
     playbackError,
+    ytSeekTarget,
     setShuffle,
+    setAutoplaySimilar,
+    setIsPlaying,
+    setIsBuffering,
+    setCurrentTime,
+    setDuration,
+    setPlaybackError,
     cycleRepeat,
     playTrack,
     togglePlay,

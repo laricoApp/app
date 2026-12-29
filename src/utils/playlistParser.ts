@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { resolveYouTubeUrlNoAuth } from '@/utils/youtubeMusic';
 import type { MediaKind, MediaSourceFormat, MediaTrack } from '@/types';
 
 async function fetchTextWithFallback(url: string): Promise<string> {
@@ -335,6 +336,18 @@ export async function parsePlaylistOrUrl(
   // URL input
   if (!/^https?:\/\//i.test(trimmed)) {
     return { tracks: [], error: 'URL must start with http:// or https://' };
+  }
+
+  // YouTube / YouTube Music song or live link
+  if (
+    /youtube\.com|youtu\.be|music\.youtube\.com/i.test(trimmed)
+  ) {
+    const ytTrack = await resolveYouTubeUrlNoAuth(trimmed);
+    if (ytTrack) {
+      if (customTitle?.trim()) ytTrack.title = customTitle.trim();
+      if (customArtist?.trim()) ytTrack.artist = customArtist.trim();
+      return { tracks: [ytTrack] };
+    }
   }
 
   const format = detectFormatFromUrl(trimmed);

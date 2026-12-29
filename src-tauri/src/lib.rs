@@ -733,7 +733,10 @@ async fn start_oauth_loopback(app: tauri::AppHandle) -> Result<String, String> {
             }
             let req = String::from_utf8_lossy(&buf[..n]);
 
-            if req.starts_with("GET /oauth/callback") {
+            if req.starts_with("GET /oauth/callback")
+                || req.starts_with("GET / ")
+                || req.starts_with("GET /?")
+            {
                 let html = r#"<!doctype html>
 <html>
 <head><meta charset="utf-8"><title>Larico App OAuth</title></head>

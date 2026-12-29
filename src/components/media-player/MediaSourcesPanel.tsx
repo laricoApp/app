@@ -28,6 +28,7 @@ import {
   searchRadioStations,
   type EmbeddedServiceResult
 } from '@/utils/mediaSources';
+import { YouTubeMusicPanel } from './YouTubeMusicPanel';
 import type {
   Locale,
   MediaServerConnection,
@@ -53,6 +54,7 @@ export interface MediaSourcesPanelProps {
   locale: Locale;
   onPlayTracks: (tracks: MediaTrack[]) => void;
   onAppendTracks: (tracks: MediaTrack[]) => void;
+  onImportToLibrary?: (playlistName: string, tracks: MediaTrack[]) => void;
 }
 
 const STREAMING_PLATFORMS: {
@@ -90,7 +92,8 @@ const STREAMING_PLATFORMS: {
 export function MediaSourcesPanel({
   locale,
   onPlayTracks,
-  onAppendTracks
+  onAppendTracks,
+  onImportToLibrary
 }: MediaSourcesPanelProps) {
   const t = getTranslations(locale).mediaPlayer;
   const { showToast } = useToast();
@@ -499,8 +502,18 @@ export function MediaSourcesPanel({
           </>
         )}
 
-        {/* Streaming Platforms: YouTube, SoundCloud, Spotify, Yandex, Pandora */}
-        {platformMeta && (
+        {/* YouTube Music Full Experience */}
+        {activeProvider === 'youtube' && (
+          <YouTubeMusicPanel
+            locale={locale}
+            onPlayTracks={onPlayTracks}
+            onAppendTracks={onAppendTracks}
+            onImportToLibrary={onImportToLibrary}
+          />
+        )}
+
+        {/* Other Streaming Platforms: SoundCloud, Spotify, Yandex, Pandora */}
+        {platformMeta && activeProvider !== 'youtube' && (
           <div className={styles.platformWrap}>
             <p className={styles.hintText}>{t.sourcesEmbedHint}</p>
             <form className={styles.searchForm} onSubmit={handlePlatformResolve}>

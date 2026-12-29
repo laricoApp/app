@@ -34,6 +34,7 @@ export interface MediaTrack {
   format: MediaSourceFormat;
   group?: string;
   favorite?: boolean;
+  youtubeVideoId?: string;
 }
 
 export interface MediaFolder {

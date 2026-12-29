@@ -31,6 +31,8 @@ import {
   SkipBack,
   SkipForward,
   Sparkles,
+  ThumbsDown,
+  ThumbsUp,
   Trash2,
   Upload,
   Volume2,
@@ -46,7 +48,9 @@ import { useMediaLibrary } from '@/hooks/useMediaLibrary';
 import { useMediaPlayer } from '@/hooks/useMediaPlayer';
 import { getTranslations } from '@/i18n/translations';
 import { LOCAL_IDB_PREFIX, saveLocalMediaFile } from '@/utils/localMediaStore';
+import { loadYtmAuth, rateYtmVideo } from '@/utils/youtubeMusic';
 import { MediaSourcesPanel } from './MediaSourcesPanel';
+import { YouTubeEmbedPlayer } from './YouTubeEmbedPlayer';
 import {
   createDirectTrack,
   parseJsonPlaylist,
@@ -100,8 +104,16 @@ export function MediaPlayer({ locale, resolvedTheme, mediaPlayer }: MediaPlayerP
     playbackRate,
     shuffle,
     repeat,
+    autoplaySimilar,
     playbackError,
+    ytSeekTarget,
     setShuffle,
+    setAutoplaySimilar,
+    setIsPlaying,
+    setIsBuffering,
+    setCurrentTime,
+    setDuration,
+    setPlaybackError,
     cycleRepeat,
     playTrack,
     togglePlay,
@@ -177,10 +189,37 @@ export function MediaPlayer({ locale, resolvedTheme, mediaPlayer }: MediaPlayerP
   const [addNewPlaylistName, setAddNewPlaylistName] = useState<string>('');
   const [addInlineFolderName, setAddInlineFolderName] = useState<string>('');
 
+  const [ytRating, setYtRating] = useState<'like' | 'dislike' | 'none'>('none');
+
   // Auto-switch between Video Player and Audio/Music Player based on the active stream
   useEffect(() => {
-    setViewMode(hasVideoTrack ? 'video' : 'music');
-  }, [currentTrack?.id, hasVideoTrack]);
+    setViewMode(hasVideoTrack && !currentTrack?.youtubeVideoId ? 'video' : 'music');
+    setYtRating('none');
+  }, [currentTrack?.id, currentTrack?.youtubeVideoId, hasVideoTrack]);
+
+  const handleRateYouTube = async (rating: 'like' | 'dislike') => {
+    if (!currentTrack?.youtubeVideoId) return;
+    const auth = loadYtmAuth();
+    if (!auth.accessToken) {
+      showToast({
+        variant: 'warning',
+        title: 'Google Sign-In required',
+        description: 'Sign in via Sources → YouTube / YT Music to rate songs.'
+      });
+      return;
+    }
+    const next = ytRating === rating ? 'none' : rating;
+    setYtRating(next);
+    try {
+      await rateYtmVideo(currentTrack.youtubeVideoId, next, auth);
+      showToast({
+        variant: 'success',
+        title: next === 'like' ? 'Added to Liked Music' : next === 'dislike' ? 'Disliked' : 'Rating cleared'
+      });
+    } catch (err) {
+      showToast({ variant: 'error', title: 'YouTube API Error', description: String(err) });
+    }
+  };
   const [selectedGroup, setSelectedGroup] = useState<string>('__all__');
   const [modalOpen, setModalOpen] = useState(false);
   const [inputText, setInputText] = useState('');
@@ -701,12 +740,45 @@ export function MediaPlayer({ locale, resolvedTheme, mediaPlayer }: MediaPlayerP
             <video
               ref={mediaRef}
               className={`${styles.videoElement} ${
-                showVideoSurface ? styles.videoVisible : styles.videoHidden
+                showVideoSurface && !currentTrack?.youtubeVideoId
+                  ? styles.videoVisible
+                  : styles.videoHidden
               }`}
               playsInline
               controls={false}
               {...mediaHandlers}
             />
+
+            {currentTrack?.youtubeVideoId && (
+              <YouTubeEmbedPlayer
+                videoId={currentTrack.youtubeVideoId}
+                isPlaying={isPlaying}
+                volume={volume}
+                isMuted={isMuted}
+                playbackRate={playbackRate}
+                seekTarget={ytSeekTarget}
+                className={
+                  showVideoSurface ? styles.videoElement : styles.ytAudioCompliant
+                }
+                onPlaying={() => {
+                  setIsPlaying(true);
+                  setIsBuffering(false);
+                  setPlaybackError(null);
+                }}
+                onPaused={() => setIsPlaying(false)}
+                onBuffering={() => setIsBuffering(true)}
+                onProgress={(cur, dur) => {
+                  setCurrentTime(cur);
+                  if (dur > 0) setDuration(dur);
+                }}
+                onEnded={playNext}
+                onError={() => {
+                  setIsPlaying(false);
+                  setIsBuffering(false);
+                  setPlaybackError('YouTube playback error or embed restricted.');
+                }}
+              />
+            )}
 
             {!showVideoSurface && (
               <div className={styles.musicStage}>
@@ -930,6 +1002,41 @@ export function MediaPlayer({ locale, resolvedTheme, mediaPlayer }: MediaPlayerP
               </div>
 
               <div className={styles.utilityRight}>
+                {currentTrack?.youtubeVideoId && (
+                  <>
+                    <button
+                      type="button"
+                      className={`${styles.iconControlBtn} ${
+                        ytRating === 'like' ? styles.iconControlActive : ''
+                      }`}
+                      onClick={() => void handleRateYouTube('like')}
+                      title="Thumbs Up"
+                    >
+                      <ThumbsUp size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.iconControlBtn} ${
+                        ytRating === 'dislike' ? styles.favoriteActive : ''
+                      }`}
+                      onClick={() => void handleRateYouTube('dislike')}
+                      title="Thumbs Down"
+                    >
+                      <ThumbsDown size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.iconControlBtn} ${
+                        autoplaySimilar ? styles.iconControlActive : ''
+                      }`}
+                      onClick={() => setAutoplaySimilar((v) => !v)}
+                      title="Autoplay similar songs"
+                    >
+                      <Sparkles size={15} />
+                    </button>
+                  </>
+                )}
+
                 {currentTrack && (
                   <button
                     type="button"
@@ -1472,6 +1579,14 @@ export function MediaPlayer({ locale, resolvedTheme, mediaPlayer }: MediaPlayerP
                   variant: 'success',
                   title: t.addedToast,
                   description: `${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}`
+                });
+              }}
+              onImportToLibrary={(playlistName, tracks) => {
+                const created = createPlaylist(playlistName, currentFolderId, tracks);
+                showToast({
+                  variant: 'success',
+                  title: t.playlistSavedToast,
+                  description: `${created.name} (${tracks.length})`
                 });
               }}
             />

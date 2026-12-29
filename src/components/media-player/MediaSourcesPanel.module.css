@@ -401,3 +401,101 @@
   border-radius: 0.55rem;
   background-color: #0b0d17;
 }
+
+.ytTabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.25rem;
+  background-color: var(--color-surface-2);
+  padding: 0.2rem;
+  border-radius: 0.6rem;
+}
+
+.ytTabBtn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.35rem 0.25rem;
+  border-radius: 0.45rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  cursor: pointer;
+}
+
+.ytTabBtnActive {
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.08);
+}
+
+.guideBox {
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.65rem;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.guideTitle {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.guideList {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: var(--color-text-secondary);
+}
+
+.uriRow {
+  margin-top: 0.25rem;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.uriCode {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.7rem;
+  padding: 0.25rem 0.45rem;
+  border-radius: 0.4rem;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  color: var(--color-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.uriCopyBtn {
+  appearance: none;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+  color: var(--color-text-secondary);
+  width: 24px;
+  height: 24px;
+  border-radius: 0.4rem;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.uriCopyBtn:hover {
+  color: var(--color-text);
+  border-color: var(--color-primary);
+}
