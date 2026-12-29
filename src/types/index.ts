@@ -51,6 +51,32 @@ export interface MediaPlaylist {
   updatedAt: number;
 }
 
+export type MediaSourceProviderId =
+  | 'radio'
+  | 'local-library'
+  | 'jellyfin'
+  | 'navidrome'
+  | 'plex'
+  | 'youtube'
+  | 'soundcloud'
+  | 'spotify'
+  | 'yandex'
+  | 'pandora';
+
+export interface MediaServerConnection {
+  url: string;
+  username?: string;
+  secret: string; // API key, password, or token
+  userId?: string;
+  connected: boolean;
+}
+
+export interface MediaSourcesConfig {
+  jellyfin?: MediaServerConnection;
+  navidrome?: MediaServerConnection;
+  plex?: MediaServerConnection;
+}
+
 export type StorageProvider = 'local' | 'dropbox' | 'google-drive' | 'onedrive';
 
 export interface UserPreferences {

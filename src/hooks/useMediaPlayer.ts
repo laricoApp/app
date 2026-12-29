@@ -387,13 +387,35 @@ export function useMediaPlayer() {
   );
 
   const togglePictureInPicture = useCallback(async () => {
-    const el = mediaRef.current;
+    const el = mediaRef.current as
+      | (HTMLVideoElement & {
+          webkitSupportsPresentationMode?: (mode: string) => boolean;
+          webkitSetPresentationMode?: (mode: string) => void;
+          webkitPresentationMode?: string;
+        })
+      | null;
     if (!el || !hasVideoTrack) return;
+
     try {
+      // Standard W3C Picture-in-Picture (Chrome / Edge / WebView2)
       if (document.pictureInPictureElement) {
         await document.exitPictureInPicture();
-      } else if (document.pictureInPictureEnabled && el.requestPictureInPicture) {
+        return;
+      }
+      if (document.pictureInPictureEnabled && typeof el.requestPictureInPicture === 'function') {
         await el.requestPictureInPicture();
+        return;
+      }
+
+      // Safari / macOS WKWebView Picture-in-Picture
+      if (
+        typeof el.webkitSetPresentationMode === 'function' &&
+        (!el.webkitSupportsPresentationMode ||
+          el.webkitSupportsPresentationMode('picture-in-picture'))
+      ) {
+        const nextMode =
+          el.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture';
+        el.webkitSetPresentationMode(nextMode);
       }
     } catch {
       // Ignore PiP unsupported / user-gesture errors
@@ -401,13 +423,22 @@ export function useMediaPlayer() {
   }, [hasVideoTrack]);
 
   const toggleFullscreen = useCallback(async () => {
-    const el = mediaRef.current;
+    const el = mediaRef.current as
+      | (HTMLVideoElement & {
+          webkitRequestFullscreen?: () => Promise<void> | void;
+          webkitEnterFullscreen?: () => void;
+        })
+      | null;
     if (!el || !hasVideoTrack) return;
     try {
       if (document.fullscreenElement) {
         await document.exitFullscreen();
-      } else if (el.requestFullscreen) {
+      } else if (typeof el.requestFullscreen === 'function') {
         await el.requestFullscreen();
+      } else if (typeof el.webkitRequestFullscreen === 'function') {
+        await el.webkitRequestFullscreen();
+      } else if (typeof el.webkitEnterFullscreen === 'function') {
+        el.webkitEnterFullscreen();
       }
     } catch {
       // Ignore fullscreen errors

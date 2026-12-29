@@ -344,7 +344,20 @@ export const translations = {
       destQueue: 'General Queue',
       destExistingPlaylist: 'Existing Playlist',
       destNewPlaylist: 'New Playlist (in Folder)',
-      addUrlShort: 'Add URL'
+      addUrlShort: 'Add URL',
+      sourcesSearchRadio: 'Search global live radio stations...',
+      sourcesSearchMedia: 'Search tracks, albums, artists...',
+      sourcesConnect: 'Connect',
+      sourcesDisconnect: 'Disconnect',
+      sourcesConnected: 'Connected',
+      sourcesScanFolder: 'Scan Music Folder',
+      sourcesPlayAll: 'Play All',
+      sourcesAddQueue: 'Add to Queue',
+      sourcesServerUrl: 'Server URL',
+      sourcesUsername: 'Username',
+      sourcesSecret: 'Password / API Key / Token',
+      sourcesNoResults: 'No results found. Try another search.',
+      sourcesEmbedHint: 'Paste a track or playlist URL to preview or save to your library.'
     }
   },
   es: {
@@ -690,7 +703,20 @@ export const translations = {
       destQueue: 'Cola General',
       destExistingPlaylist: 'Playlist Existente',
       destNewPlaylist: 'Nueva Playlist (en Carpeta)',
-      addUrlShort: 'Agregar URL'
+      addUrlShort: 'Agregar URL',
+      sourcesSearchRadio: 'Buscar emisoras de radio en vivo...',
+      sourcesSearchMedia: 'Buscar pistas, álbumes, artistas...',
+      sourcesConnect: 'Conectar',
+      sourcesDisconnect: 'Desconectar',
+      sourcesConnected: 'Conectado',
+      sourcesScanFolder: 'Escanear Carpeta de Música',
+      sourcesPlayAll: 'Reproducir Todo',
+      sourcesAddQueue: 'Agregar a Cola',
+      sourcesServerUrl: 'URL del Servidor',
+      sourcesUsername: 'Usuario',
+      sourcesSecret: 'Contraseña / API Key / Token',
+      sourcesNoResults: 'Sin resultados. Prueba otra búsqueda.',
+      sourcesEmbedHint: 'Pega la URL de una pista o playlist para previsualizar o guardar.'
     }
   }
 } as const;

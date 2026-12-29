@@ -3,6 +3,8 @@
   max-width: 1180px;
   height: 100%;
   min-height: 0;
+  min-width: 0;
+  box-sizing: border-box;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -135,6 +137,9 @@
   flex-direction: column;
   gap: 0.85rem;
   min-height: 0;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
   height: 100%;
 }
 
@@ -405,7 +410,7 @@
   font-size: 1.18rem;
   font-weight: 700;
   color: var(--color-text);
-  max-width: 440px;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -482,6 +487,7 @@
   display: flex;
   align-items: center;
   gap: 0.65rem;
+  min-width: 0;
 }
 
 .timeText {
@@ -491,16 +497,19 @@
   color: var(--color-text-secondary);
   min-width: 42px;
   text-align: center;
+  flex-shrink: 0;
 }
 
 .seekSlider,
 .volumeSlider {
   accent-color: var(--color-primary);
   cursor: pointer;
+  min-width: 0;
 }
 
 .seekSlider {
   flex: 1;
+  width: 100%;
   height: 5px;
 }
 
@@ -642,6 +651,9 @@
   flex-direction: column;
   gap: 0.85rem;
   min-height: 0;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
   height: 100%;
 }
 
@@ -649,6 +661,57 @@
   .sidePanel {
     min-height: 420px;
     max-height: 540px;
+  }
+}
+
+@media (max-width: 600px) {
+  .stageCard {
+    padding: 0.9rem;
+  }
+
+  .sidePanel {
+    padding: 0.85rem;
+  }
+
+  .transportRow {
+    gap: 0.25rem;
+    justify-content: space-between;
+  }
+
+  .playPauseBtn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .bottomControls {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.6rem;
+  }
+
+  .volumeGroup {
+    width: 100%;
+  }
+
+  .volumeSlider {
+    flex: 1;
+    width: auto;
+  }
+
+  .utilityRight {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .panelTabBtn {
+    padding: 0.42rem 0.3rem;
+    font-size: 0.74rem;
+    gap: 0.25rem;
+  }
+
+  .countBadge {
+    font-size: 0.66rem;
+    padding: 0.05rem 0.32rem;
   }
 }
 

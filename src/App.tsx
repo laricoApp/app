@@ -1200,6 +1200,8 @@ export default function App() {
           {/* Keep MediaPlayer mounted while a track is active so playback continues across apps */}
           {((!isLockedView && activeApp === 'media-player') || mediaPlayer.currentTrack !== null) && (
             <div
+              hidden={!(!isLockedView && activeApp === 'media-player')}
+              style={!isLockedView && activeApp === 'media-player' ? undefined : { display: 'none' }}
               className={
                 !isLockedView && activeApp === 'media-player'
                   ? styles.mediaPlayerHost
@@ -1288,6 +1290,76 @@ export default function App() {
             </>
           )}
         </main>
+
+        {/* Mobile Bottom Mini-Player Bar */}
+        {(activeApp !== 'media-player' || isLockedView) && mediaPlayer.currentTrack && (
+          <div className={styles.mobileBottomPlayer}>
+            <button
+              type="button"
+              className={styles.miniPlayerInfo}
+              onClick={() => handleSelectApp('media-player')}
+            >
+              <span
+                className={`${styles.miniPlayerDisc} ${
+                  mediaPlayer.isPlaying ? styles.miniPlayerDiscSpin : ''
+                }`}
+              >
+                {mediaPlayer.currentTrack.artwork ? (
+                  <img
+                    src={mediaPlayer.currentTrack.artwork}
+                    alt=""
+                    className={styles.miniPlayerArt}
+                  />
+                ) : (
+                  <Disc3 size={14} />
+                )}
+              </span>
+              <span className={styles.miniPlayerText}>
+                <span className={styles.miniPlayerTitle}>
+                  {mediaPlayer.currentTrack.title}
+                </span>
+                <span className={styles.miniPlayerSub}>
+                  {mediaPlayer.currentTrack.artist}
+                </span>
+              </span>
+            </button>
+            <div className={styles.miniPlayerControls}>
+              <button
+                type="button"
+                className={styles.miniCtrlBtn}
+                onClick={() => mediaPlayer.playPrevious()}
+                disabled={mediaPlayer.queue.length === 0}
+                title="Previous"
+              >
+                <SkipBack size={15} />
+              </button>
+              <button
+                type="button"
+                className={styles.miniPlayBtn}
+                onClick={() => mediaPlayer.togglePlay()}
+                disabled={mediaPlayer.queue.length === 0}
+                title={mediaPlayer.isPlaying ? 'Pause' : 'Play'}
+              >
+                {mediaPlayer.isBuffering ? (
+                  <Loader2 size={15} className={styles.miniSpin} />
+                ) : mediaPlayer.isPlaying ? (
+                  <Pause size={15} />
+                ) : (
+                  <Play size={15} />
+                )}
+              </button>
+              <button
+                type="button"
+                className={styles.miniCtrlBtn}
+                onClick={() => mediaPlayer.playNext()}
+                disabled={mediaPlayer.queue.length === 0}
+                title="Next"
+              >
+                <SkipForward size={15} />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

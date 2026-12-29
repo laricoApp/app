@@ -46,6 +46,7 @@ import { useMediaLibrary } from '@/hooks/useMediaLibrary';
 import { useMediaPlayer } from '@/hooks/useMediaPlayer';
 import { getTranslations } from '@/i18n/translations';
 import { LOCAL_IDB_PREFIX, saveLocalMediaFile } from '@/utils/localMediaStore';
+import { MediaSourcesPanel } from './MediaSourcesPanel';
 import {
   createDirectTrack,
   parseJsonPlaylist,
@@ -73,25 +74,6 @@ function formatTime(seconds: number): string {
   }
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
-
-const PHASE1_SOURCES = [
-  { id: 'direct', label: 'Direct Streams', detail: 'MP3, AAC, MP4, Icecast' },
-  { id: 'm3u', label: 'M3U / M3U8', detail: 'HLS & IPTV / Radio playlists' },
-  { id: 'json', label: 'JSON Playlists', detail: 'Custom structured tracklists' },
-  { id: 'file', label: 'Local Import', detail: '.m3u, .m3u8, .json, .mp3, .mp4' }
-];
-
-const PHASE2_SOURCES = [
-  { id: 'spotify', label: 'Spotify', detail: 'OAuth & Web Playback' },
-  { id: 'youtube', label: 'YouTube / YT Music', detail: 'Audio & video streams' },
-  { id: 'soundcloud', label: 'SoundCloud', detail: 'Tracks & sets' },
-  { id: 'yandex', label: 'Yandex Music', detail: 'Catalog & playlists' },
-  { id: 'jellyfin', label: 'Jellyfin', detail: 'Self-hosted media server' },
-  { id: 'navidrome', label: 'Navidrome / Subsonic', detail: 'Self-hosted music library' },
-  { id: 'plex', label: 'Plex', detail: 'Music & video server' },
-  { id: 'local-audio', label: 'Local Audio Library', detail: 'Folder scan & tags' },
-  { id: 'radio', label: 'Radio / TuneIn / Pandora', detail: 'Global live stations' }
-];
 
 const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 2];
 
@@ -1474,34 +1456,25 @@ export function MediaPlayer({ locale, resolvedTheme, mediaPlayer }: MediaPlayerP
               )}
             </div>
           ) : (
-            <div className={styles.sourcesBody}>
-              <div className={styles.sourceSection}>
-                <h3 className={styles.sourceHeading}>{t.phase1Title}</h3>
-                <div className={styles.sourceGrid}>
-                  {PHASE1_SOURCES.map((src) => (
-                    <div key={src.id} className={styles.sourceCardActive}>
-                      <span className={styles.sourceName}>{src.label}</span>
-                      <span className={styles.sourceDetail}>{src.detail}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className={styles.sourceSection}>
-                <h3 className={styles.sourceHeading}>{t.phase2Title}</h3>
-                <div className={styles.sourceGrid}>
-                  {PHASE2_SOURCES.map((src) => (
-                    <div key={src.id} className={styles.sourceCardSoon}>
-                      <div className={styles.sourceCardTop}>
-                        <span className={styles.sourceName}>{src.label}</span>
-                        <span className={styles.soonBadge}>{t.phase2Badge}</span>
-                      </div>
-                      <span className={styles.sourceDetail}>{src.detail}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
+            <MediaSourcesPanel
+              locale={locale}
+              onPlayTracks={(tracks) => {
+                if (tracks.length === 1) {
+                  addTracks(tracks, true);
+                  playTrack(tracks[0].id);
+                } else {
+                  replaceQueue(tracks, true);
+                }
+              }}
+              onAppendTracks={(tracks) => {
+                addTracks(tracks, queue.length === 0);
+                showToast({
+                  variant: 'success',
+                  title: t.addedToast,
+                  description: `${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}`
+                });
+              }}
+            />
           )}
         </aside>
       </div>
